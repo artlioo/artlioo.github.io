@@ -89,10 +89,7 @@ function loaderAnimation() {
 async function loadPage4Gallery() {
     const gallery = document.getElementById("gallery-grid");
 
-    if (!gallery) {
-        console.error("Page 4 gallery container not found!");
-        return;
-    }
+    if (!gallery) return;
 
     try {
         const response = await fetch(
@@ -107,31 +104,45 @@ async function loadPage4Gallery() {
 
         gallery.innerHTML = "";
 
+        const imagePromises = [];
+
         images.forEach(function (image) {
             const item = document.createElement("div");
             item.className = "gallery-item";
 
             const img = document.createElement("img");
-            img.src = image.src;
             img.alt = image.name || "Artlioo Gallery";
-            img.loading = "lazy";
+            img.loading = "eager";
 
-            img.onload = function () {
-                scroll.update();
-            };
+            const imageLoaded = new Promise(function (resolve) {
+                img.onload = resolve;
+                img.onerror = resolve;
+            });
 
-            img.onerror = function () {
-                console.error("Image failed to load:", image.src);
-            };
+            img.src = image.src;
+
+            if (img.complete) {
+                imageLoaded.then(() => {});
+            } else {
+                imagePromises.push(imageLoaded);
+            }
 
             item.appendChild(img);
             gallery.appendChild(item);
         });
 
-        scroll.update();
+        // Wait until gallery images finish loading
+        await Promise.all(imagePromises);
+
+        // Refresh Locomotive Scroll after layout updates
+        requestAnimationFrame(function () {
+            requestAnimationFrame(function () {
+                scroll.update();
+            });
+        });
 
     } catch (error) {
-        console.error("Page 4 Gallery Error:", error);
+        console.error("Gallery Error:", error);
     }
 }
 
