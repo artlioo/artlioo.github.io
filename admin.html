@@ -199,10 +199,10 @@
             </button>
 
             <br><br>
-
+<!-- 
             <button onclick="exportGallery()">
                 Export Gallery for GitHub
-            </button>
+            </button> -->
 
             <button onclick="logout()" class="logout">
                 Logout
@@ -229,410 +229,291 @@
 
 
 <script>
+const API_URL = "https://artlioo-admin.artlioo654.workers.dev";
 
-    // DEMO LOGIN ONLY - NOT SECURE FOR PUBLIC ADMIN USE
+let images = [];
+let editingId = null;
+let sessionToken = sessionStorage.getItem("artlioo_token") || "";
 
-    const ADMIN_USERNAME = "admin";
+async function apiRequest(endpoint, method = "GET", data = null) {
+    const options = {
+        method,
+        headers: {
+            "Authorization": `Bearer ${sessionToken}`
+        }
+    };
 
-    // SHA-256 hash of your password must be generated
-    // using the browser console. See instructions below.
-    const ADMIN_PASSWORD_HASH = "ef817254059c89008e9d2af8dd044016ff857501d0908a8289afab59acd0d149";
-
-
-    let images = [];
-
-    let editingIndex = -1;
-
-
-    // PASSWORD HASHING
-
-    async function hashPassword(password) {
-
-        const data = new TextEncoder().encode(password);
-
-        const hash = await crypto.subtle.digest(
-            "SHA-256",
-            data
-        );
-
-        return Array.from(new Uint8Array(hash))
-            .map(byte => byte.toString(16).padStart(2, "0"))
-            .join("");
-
+    if (data !== null) {
+        options.headers["Content-Type"] = "application/json";
+        options.body = JSON.stringify(data);
     }
 
+    const response = await fetch(API_URL + endpoint, options);
+    const result = await response.json();
 
-    // LOGIN
+    if (!response.ok) {
+        throw new Error(result.error || "Request failed");
+    }
 
-    async function login() {
+    return result;
+}
 
-        const user = document.getElementById("username").value;
+function showMessage(message, isError = false) {
+    const element = document.getElementById("message");
+    element.innerText = message;
+    element.style.color = isError ? "#d9534f" : "#84A282";
+}
 
-        const pass = document.getElementById("password").value;
+// ADMIN LOGIN
+async function login() {
+    const username = document.getElementById("username").value.trim();
+    const password = document.getElementById("password").value;
 
-        const hashedPassword = await hashPassword(pass);
+    const error = document.getElementById("error");
+    error.innerText = "";
 
-        if (
-            user === ADMIN_USERNAME &&
-            hashedPassword === ADMIN_PASSWORD_HASH
-        ) {
+    try {
+        const response = await fetch(API_URL + "/api/login", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ username, password })
+        });
 
-            document.getElementById("login").style.display = "none";
+        const result = await response.json();
 
-            document.getElementById("dashboard").style.display = "block";
-
-            await loadGallery();
-
-        } else {
-
-            document.getElementById("error").innerText =
-                "Invalid username or password!";
-
+        if (!response.ok) {
+            throw new Error(result.error || "Login failed");
         }
 
+        sessionToken = result.token;
+        sessionStorage.setItem("artlioo_token", sessionToken);
+
+        document.getElementById("login").style.display = "none";
+        document.getElementById("dashboard").style.display = "block";
+
+        await loadGallery();
+
+    } catch (err) {
+        error.innerText = err.message;
     }
+}
 
+// LOGOUT
+function logout() {
+    sessionToken = "";
+    sessionStorage.removeItem("artlioo_token");
 
-    // LOGOUT
+    document.getElementById("dashboard").style.display = "none";
+    document.getElementById("login").style.display = "block";
 
-    function logout() {
+    document.getElementById("username").value = "";
+    document.getElementById("password").value = "";
+    document.getElementById("error").innerText = "";
 
-        document.getElementById("dashboard").style.display = "none";
+    cancelEdit();
+}
 
-        document.getElementById("login").style.display = "block";
-
-        document.getElementById("username").value = "";
-
-        document.getElementById("password").value = "";
-
-    }
-
-
-    // LOAD EXISTING GALLERY
-
-    async function loadGallery() {
-
-        try {
-
-            const response = await fetch("./gallery.json");
-
-            if (!response.ok) {
-                throw new Error("Gallery file not found");
-            }
-
-            images = await response.json();
-
-            if (!Array.isArray(images)) {
-                images = [];
-            }
-
-        } catch (error) {
-
-            console.error(error);
-
-            images = [];
-
-        }
-
+// LOAD GALLERY FROM GITHUB THROUGH WORKER
+async function loadGallery() {
+    try {
+        const result = await apiRequest("/api/list");
+        images = result.items || [];
         renderGallery();
+        showMessage("Gallery loaded successfully.");
+    } catch (err) {
+        showMessage(err.message, true);
 
+        if (err.message.includes("log in")) logout();
+    }
+}
+
+// IMAGE PREVIEW
+function previewImage(event) {
+    const file = event.target.files[0];
+    const preview = document.getElementById("preview");
+
+    if (!file) {
+        preview.style.display = "none";
+        return;
     }
 
+    if (!file.type.startsWith("image/")) {
+        alert("Please select a valid image.");
+        event.target.value = "";
+        preview.style.display = "none";
+        return;
+    }
 
-    // IMAGE PREVIEW
+    if (file.size > 3 * 1024 * 1024) {
+        alert("Please select an image smaller than 3 MB.");
+        event.target.value = "";
+        preview.style.display = "none";
+        return;
+    }
 
-    function previewImage(event) {
+    const reader = new FileReader();
 
-        const file = event.target.files[0];
+    reader.onload = event => {
+        preview.src = event.target.result;
+        preview.style.display = "block";
+    };
 
-        const preview = document.getElementById("preview");
+    reader.readAsDataURL(file);
+}
 
-        if (!file) {
-            preview.style.display = "none";
-            return;
-        }
-
-        if (!file.type.startsWith("image/")) {
-
-            alert("Please select a valid image.");
-
-            event.target.value = "";
-
-            preview.style.display = "none";
-
-            return;
-
-        }
-
+// CONVERT IMAGE TO BASE64
+function imageToBase64(file) {
+    return new Promise((resolve, reject) => {
         const reader = new FileReader();
 
-        reader.onload = function(e) {
-
-            preview.src = e.target.result;
-
-            preview.style.display = "block";
-
-        };
+        reader.onload = () => resolve(reader.result);
+        reader.onerror = () => reject(new Error("Could not read image"));
 
         reader.readAsDataURL(file);
+    });
+}
 
+// ADD OR UPDATE IMAGE
+async function saveImage() {
+    const name = document.getElementById("imageName").value.trim();
+    const file = document.getElementById("imageFile").files[0];
+    const button = document.getElementById("saveBtn");
+
+    if (!name) {
+        alert("Please enter an image title.");
+        return;
     }
 
+    if (editingId === null && !file) {
+        alert("Please select an image.");
+        return;
+    }
 
-    // ADD OR UPDATE IMAGE
+    if (file && file.size > 3 * 1024 * 1024) {
+        alert("Please select an image smaller than 3 MB.");
+        return;
+    }
 
-    function saveImage() {
+    button.disabled = true;
+    button.innerText = "Uploading...";
 
-        const name = document
-            .getElementById("imageName")
-            .value.trim();
-
-        const file = document
-            .getElementById("imageFile")
-            .files[0];
-
-
-        if (!name) {
-
-            alert("Please enter an image title.");
-
-            return;
-
-        }
-
-
-        if (editingIndex === -1 && !file) {
-
-            alert("Please select an image.");
-
-            return;
-
-        }
-
+    try {
+        let imageData = null;
 
         if (file) {
-
-            if (!file.type.startsWith("image/")) {
-
-                alert("Please select a valid image file.");
-
-                return;
-
-            }
-
-            const reader = new FileReader();
-
-            reader.onload = function(event) {
-
-                finishSave(name, event.target.result);
-
-            };
-
-            reader.onerror = function() {
-
-                alert("Unable to read image. Try another file.");
-
-            };
-
-            reader.readAsDataURL(file);
-
-        } else {
-
-            finishSave(name, images[editingIndex].src);
-
+            imageData = await imageToBase64(file);
         }
 
-    }
+        if (editingId === null) {
+            await apiRequest("/api/add", "POST", {
+                name,
+                image: imageData
+            });
 
-
-    // SAVE IMAGE TO ARRAY
-
-    function finishSave(name, src) {
-
-        const image = {
-            name: name,
-            src: src
-        };
-
-
-        if (editingIndex === -1) {
-
-            images.push(image);
-
+            showMessage("Image added successfully!");
         } else {
+            await apiRequest("/api/update", "POST", {
+                id: editingId,
+                name,
+                image: imageData
+            });
 
-            images[editingIndex] = image;
-
+            showMessage("Image updated successfully!");
         }
-
 
         cancelEdit();
+        await loadGallery();
 
-        renderGallery();
-
-        document.getElementById("message").innerText =
-            "Image saved! Export the gallery to publish changes on GitHub.";
-
+    } catch (err) {
+        showMessage(err.message, true);
+    } finally {
+        button.disabled = false;
+        button.innerText = editingId === null ? "Add Image" : "Update Image";
     }
+}
 
+// DISPLAY GALLERY
+function renderGallery() {
+    const gallery = document.getElementById("gallery");
+    gallery.innerHTML = "";
 
-    // DISPLAY GALLERY
+    images.forEach(image => {
+        const item = document.createElement("div");
+        item.className = "item";
 
-    function renderGallery() {
+        const img = document.createElement("img");
+        img.src = image.src;
+        img.alt = image.name;
 
-        const gallery = document.getElementById("gallery");
+        const title = document.createElement("h3");
+        title.textContent = image.name;
 
-        gallery.innerHTML = "";
+        const editButton = document.createElement("button");
+        editButton.textContent = "Edit";
+        editButton.onclick = () => editImage(image.id);
 
-        images.forEach((image, index) => {
+        const deleteButton = document.createElement("button");
+        deleteButton.textContent = "Delete";
+        deleteButton.className = "delete";
+        deleteButton.onclick = () => deleteImage(image.id);
 
-            const item = document.createElement("div");
+        item.append(img, title, editButton, deleteButton);
+        gallery.appendChild(item);
+    });
+}
 
-            item.className = "item";
+// EDIT IMAGE
+function editImage(id) {
+    const image = images.find(item => item.id === id);
+    if (!image) return;
 
+    editingId = id;
 
-            const img = document.createElement("img");
+    document.getElementById("imageName").value = image.name;
+    document.getElementById("imageFile").value = "";
 
-            img.src = image.src;
+    const preview = document.getElementById("preview");
+    preview.src = image.src;
+    preview.style.display = "block";
 
-            img.alt = image.name;
+    document.getElementById("saveBtn").innerText = "Update Image";
+}
 
+// CANCEL EDIT
+function cancelEdit() {
+    editingId = null;
 
-            const title = document.createElement("h3");
+    document.getElementById("imageName").value = "";
+    document.getElementById("imageFile").value = "";
+    document.getElementById("preview").style.display = "none";
+    document.getElementById("saveBtn").innerText = "Add Image";
+}
 
-            title.textContent = image.name;
+// DELETE IMAGE
+async function deleteImage(id) {
+    if (!confirm("Are you sure you want to delete this image?")) return;
 
-
-            const editButton = document.createElement("button");
-
-            editButton.textContent = "Edit";
-
-            editButton.onclick = function() {
-
-                editImage(index);
-
-            };
-
-
-            const deleteButton = document.createElement("button");
-
-            deleteButton.textContent = "Delete";
-
-            deleteButton.className = "delete";
-
-            deleteButton.onclick = function() {
-
-                deleteImage(index);
-
-            };
-
-
-            item.appendChild(img);
-
-            item.appendChild(title);
-
-            item.appendChild(editButton);
-
-            item.appendChild(deleteButton);
-
-
-            gallery.appendChild(item);
-
-        });
-
+    try {
+        await apiRequest("/api/delete", "POST", { id });
+        showMessage("Image deleted successfully!");
+        await loadGallery();
+    } catch (err) {
+        showMessage(err.message, true);
     }
+}
 
+// RESTORE LOGIN SESSION IF STILL VALID
+async function checkSession() {
+    if (!sessionToken) return;
 
-    // EDIT IMAGE
+    document.getElementById("login").style.display = "none";
+    document.getElementById("dashboard").style.display = "block";
 
-    function editImage(index) {
+    await loadGallery();
+}
 
-        editingIndex = index;
+checkSession();
 
-        document.getElementById("imageName").value =
-            images[index].name;
-
-        document.getElementById("imageFile").value = "";
-
-        document.getElementById("preview").src =
-            images[index].src;
-
-        document.getElementById("preview").style.display =
-            "block";
-
-        document.getElementById("saveBtn").innerText =
-            "Update Image";
-
-    }
-
-
-    // CANCEL EDIT
-
-    function cancelEdit() {
-
-        editingIndex = -1;
-
-        document.getElementById("imageName").value = "";
-
-        document.getElementById("imageFile").value = "";
-
-        document.getElementById("preview").style.display =
-            "none";
-
-        document.getElementById("saveBtn").innerText =
-            "Add Image";
-
-    }
-
-
-    // DELETE IMAGE
-
-    function deleteImage(index) {
-
-        if (confirm("Are you sure you want to delete this image?")) {
-
-            images.splice(index, 1);
-
-            renderGallery();
-
-            document.getElementById("message").innerText =
-                "Image deleted! Export the gallery to publish changes.";
-
-        }
-
-    }
-
-
-    // EXPORT GALLERY JSON
-
-    function exportGallery() {
-
-        const data = JSON.stringify(images, null, 2);
-
-        const blob = new Blob([data], {
-            type: "application/json"
-        });
-
-        const url = URL.createObjectURL(blob);
-
-        const link = document.createElement("a");
-
-        link.href = url;
-
-        link.download = "gallery.json";
-
-        document.body.appendChild(link);
-
-        link.click();
-
-        link.remove();
-
-        URL.revokeObjectURL(url);
-
-        document.getElementById("message").innerText =
-            "Gallery exported! Replace gallery.json in your GitHub repository.";
-
-    }
 
 </script>
 
