@@ -762,3 +762,22 @@ color: transparent;
     margin-bottom: 35px;
     color: #333;
 }
+#main {
+    position: relative;
+    z-index: 10;
+}
+
+#page5 {
+    height: 100vh;
+    width: 100%;
+    background-color: transparent;
+}
+
+#footer {
+    position: fixed;
+    height: 100vh;
+    width: 100%;
+    bottom: 0;
+    left: 0;
+    z-index: 9;
+}
