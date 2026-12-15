@@ -85,7 +85,57 @@ function loaderAnimation() {
         loader.style.top = "-100%";
     }, 4200);
 }
+// Load images dynamically from GitHub gallery.json
+async function loadPage4Gallery() {
+    const gallery = document.getElementById("gallery-grid");
 
+    if (!gallery) {
+        console.error("Page 4 gallery container not found!");
+        return;
+    }
+
+    try {
+        const response = await fetch(
+            "https://artlioo.github.io/gallery.json?t=" + Date.now()
+        );
+
+        if (!response.ok) {
+            throw new Error("Unable to load gallery.json");
+        }
+
+        const images = await response.json();
+
+        gallery.innerHTML = "";
+
+        images.forEach(function (image) {
+            const item = document.createElement("div");
+            item.className = "gallery-item";
+
+            const img = document.createElement("img");
+            img.src = image.src;
+            img.alt = image.name || "Artlioo Gallery";
+            img.loading = "lazy";
+
+            img.onload = function () {
+                scroll.update();
+            };
+
+            img.onerror = function () {
+                console.error("Image failed to load:", image.src);
+            };
+
+            item.appendChild(img);
+            gallery.appendChild(item);
+        });
+
+        scroll.update();
+
+    } catch (error) {
+        console.error("Page 4 Gallery Error:", error);
+    }
+}
+
+loadPage4Gallery();
 page4Animation();
 menuAnimation();
 loaderAnimation();
