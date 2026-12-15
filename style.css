@@ -632,7 +632,10 @@ nav h3 {
     font-size: 4vw;
     color: transparent;
     background: linear-gradient(to right,#84A282 , #B8CFB3);
-    -webkit-background-clip: text;
+
+background-clip: text;
+-webkit-background-clip: text;
+color: transparent;
     position: absolute;
     opacity: 0;
     animation-name: load;
