@@ -1,0 +1,640 @@
+
+<!DOCTYPE html>
+<html lang="en">
+
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+    <title>Artlioo Admin Dashboard</title>
+
+    <style>
+        * {
+            margin: 0;
+            padding: 0;
+            box-sizing: border-box;
+            font-family: Arial, sans-serif;
+        }
+
+        body {
+            background: #F6E2E9;
+            color: #333;
+            padding: 30px;
+        }
+
+        .container {
+            max-width: 1100px;
+            margin: auto;
+        }
+
+        h1 {
+            color: #84A282;
+            margin-bottom: 25px;
+        }
+
+        h2 {
+            margin-bottom: 15px;
+        }
+
+        .panel {
+            background: white;
+            padding: 25px;
+            border-radius: 15px;
+            margin-bottom: 25px;
+        }
+
+        input {
+            width: 100%;
+            padding: 13px;
+            margin: 10px 0;
+            border: 1px solid #ddd;
+            border-radius: 8px;
+        }
+
+        button {
+            background: #84A282;
+            color: white;
+            border: none;
+            padding: 12px 20px;
+            border-radius: 8px;
+            cursor: pointer;
+            margin: 5px 3px;
+        }
+
+        button:hover {
+            opacity: 0.85;
+        }
+
+        .delete {
+            background: #d9534f;
+        }
+
+        .logout {
+            background: #444;
+        }
+
+        .gallery {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 20px;
+        }
+
+        .item {
+            background: #fafafa;
+            padding: 12px;
+            border-radius: 12px;
+            border: 1px solid #eee;
+        }
+
+        .item img {
+            width: 100%;
+            height: 200px;
+            object-fit: cover;
+            border-radius: 8px;
+        }
+
+        .item h3 {
+            margin: 12px 0;
+        }
+
+        .item button {
+            width: 100%;
+            margin: 5px 0;
+        }
+
+        #dashboard {
+            display: none;
+        }
+
+        #message {
+            margin-top: 15px;
+            color: #84A282;
+        }
+
+        #preview {
+            width: 180px;
+            height: 140px;
+            object-fit: cover;
+            display: none;
+            border-radius: 10px;
+            margin: 10px 0;
+        }
+
+        @media(max-width: 700px) {
+            .gallery {
+                grid-template-columns: repeat(2, 1fr);
+            }
+        }
+
+        @media(max-width: 450px) {
+            .gallery {
+                grid-template-columns: 1fr;
+            }
+        }
+    </style>
+</head>
+
+<body>
+
+<div class="container">
+
+    <!-- LOGIN -->
+
+    <div class="panel" id="login">
+
+        <h1>Artlioo Admin Login</h1>
+
+        <input
+            type="text"
+            id="username"
+            placeholder="Username"
+        >
+
+        <input
+            type="password"
+            id="password"
+            placeholder="Password"
+        >
+
+        <button onclick="login()">Login</button>
+
+        <p id="error" style="color:red;"></p>
+
+    </div>
+
+
+    <!-- ADMIN DASHBOARD -->
+
+    <div id="dashboard">
+
+        <h1>Artlioo Admin Dashboard</h1>
+
+        <!-- ADD / EDIT IMAGE -->
+
+        <div class="panel">
+
+            <h2>Manage Page 4 Gallery</h2>
+
+            <input
+                type="text"
+                id="imageName"
+                placeholder="Enter image title"
+            >
+
+            <input
+                type="file"
+                id="imageFile"
+                accept="image/*"
+                onchange="previewImage(event)"
+            >
+
+            <img id="preview" alt="Image preview">
+
+            <button onclick="saveImage()" id="saveBtn">
+                Add Image
+            </button>
+
+            <button onclick="cancelEdit()" style="background:#555">
+                Cancel
+            </button>
+
+            <br><br>
+
+            <button onclick="exportGallery()">
+                Export Gallery for GitHub
+            </button>
+
+            <button onclick="logout()" class="logout">
+                Logout
+            </button>
+
+            <p id="message"></p>
+
+        </div>
+
+
+        <!-- EXISTING IMAGES -->
+
+        <div class="panel">
+
+            <h2>Existing Gallery Images</h2>
+
+            <div class="gallery" id="gallery"></div>
+
+        </div>
+
+    </div>
+
+</div>
+
+
+<script>
+
+    // DEMO LOGIN ONLY - NOT SECURE FOR PUBLIC ADMIN USE
+
+    const ADMIN_USERNAME = "admin";
+
+    // SHA-256 hash of your password must be generated
+    // using the browser console. See instructions below.
+    const ADMIN_PASSWORD_HASH = "ef817254059c89008e9d2af8dd044016ff857501d0908a8289afab59acd0d149";
+
+
+    let images = [];
+
+    let editingIndex = -1;
+
+
+    // PASSWORD HASHING
+
+    async function hashPassword(password) {
+
+        const data = new TextEncoder().encode(password);
+
+        const hash = await crypto.subtle.digest(
+            "SHA-256",
+            data
+        );
+
+        return Array.from(new Uint8Array(hash))
+            .map(byte => byte.toString(16).padStart(2, "0"))
+            .join("");
+
+    }
+
+
+    // LOGIN
+
+    async function login() {
+
+        const user = document.getElementById("username").value;
+
+        const pass = document.getElementById("password").value;
+
+        const hashedPassword = await hashPassword(pass);
+
+        if (
+            user === ADMIN_USERNAME &&
+            hashedPassword === ADMIN_PASSWORD_HASH
+        ) {
+
+            document.getElementById("login").style.display = "none";
+
+            document.getElementById("dashboard").style.display = "block";
+
+            await loadGallery();
+
+        } else {
+
+            document.getElementById("error").innerText =
+                "Invalid username or password!";
+
+        }
+
+    }
+
+
+    // LOGOUT
+
+    function logout() {
+
+        document.getElementById("dashboard").style.display = "none";
+
+        document.getElementById("login").style.display = "block";
+
+        document.getElementById("username").value = "";
+
+        document.getElementById("password").value = "";
+
+    }
+
+
+    // LOAD EXISTING GALLERY
+
+    async function loadGallery() {
+
+        try {
+
+            const response = await fetch("./gallery.json");
+
+            if (!response.ok) {
+                throw new Error("Gallery file not found");
+            }
+
+            images = await response.json();
+
+            if (!Array.isArray(images)) {
+                images = [];
+            }
+
+        } catch (error) {
+
+            console.error(error);
+
+            images = [];
+
+        }
+
+        renderGallery();
+
+    }
+
+
+    // IMAGE PREVIEW
+
+    function previewImage(event) {
+
+        const file = event.target.files[0];
+
+        const preview = document.getElementById("preview");
+
+        if (!file) {
+            preview.style.display = "none";
+            return;
+        }
+
+        if (!file.type.startsWith("image/")) {
+
+            alert("Please select a valid image.");
+
+            event.target.value = "";
+
+            preview.style.display = "none";
+
+            return;
+
+        }
+
+        const reader = new FileReader();
+
+        reader.onload = function(e) {
+
+            preview.src = e.target.result;
+
+            preview.style.display = "block";
+
+        };
+
+        reader.readAsDataURL(file);
+
+    }
+
+
+    // ADD OR UPDATE IMAGE
+
+    function saveImage() {
+
+        const name = document
+            .getElementById("imageName")
+            .value.trim();
+
+        const file = document
+            .getElementById("imageFile")
+            .files[0];
+
+
+        if (!name) {
+
+            alert("Please enter an image title.");
+
+            return;
+
+        }
+
+
+        if (editingIndex === -1 && !file) {
+
+            alert("Please select an image.");
+
+            return;
+
+        }
+
+
+        if (file) {
+
+            if (!file.type.startsWith("image/")) {
+
+                alert("Please select a valid image file.");
+
+                return;
+
+            }
+
+            const reader = new FileReader();
+
+            reader.onload = function(event) {
+
+                finishSave(name, event.target.result);
+
+            };
+
+            reader.onerror = function() {
+
+                alert("Unable to read image. Try another file.");
+
+            };
+
+            reader.readAsDataURL(file);
+
+        } else {
+
+            finishSave(name, images[editingIndex].src);
+
+        }
+
+    }
+
+
+    // SAVE IMAGE TO ARRAY
+
+    function finishSave(name, src) {
+
+        const image = {
+            name: name,
+            src: src
+        };
+
+
+        if (editingIndex === -1) {
+
+            images.push(image);
+
+        } else {
+
+            images[editingIndex] = image;
+
+        }
+
+
+        cancelEdit();
+
+        renderGallery();
+
+        document.getElementById("message").innerText =
+            "Image saved! Export the gallery to publish changes on GitHub.";
+
+    }
+
+
+    // DISPLAY GALLERY
+
+    function renderGallery() {
+
+        const gallery = document.getElementById("gallery");
+
+        gallery.innerHTML = "";
+
+        images.forEach((image, index) => {
+
+            const item = document.createElement("div");
+
+            item.className = "item";
+
+
+            const img = document.createElement("img");
+
+            img.src = image.src;
+
+            img.alt = image.name;
+
+
+            const title = document.createElement("h3");
+
+            title.textContent = image.name;
+
+
+            const editButton = document.createElement("button");
+
+            editButton.textContent = "Edit";
+
+            editButton.onclick = function() {
+
+                editImage(index);
+
+            };
+
+
+            const deleteButton = document.createElement("button");
+
+            deleteButton.textContent = "Delete";
+
+            deleteButton.className = "delete";
+
+            deleteButton.onclick = function() {
+
+                deleteImage(index);
+
+            };
+
+
+            item.appendChild(img);
+
+            item.appendChild(title);
+
+            item.appendChild(editButton);
+
+            item.appendChild(deleteButton);
+
+
+            gallery.appendChild(item);
+
+        });
+
+    }
+
+
+    // EDIT IMAGE
+
+    function editImage(index) {
+
+        editingIndex = index;
+
+        document.getElementById("imageName").value =
+            images[index].name;
+
+        document.getElementById("imageFile").value = "";
+
+        document.getElementById("preview").src =
+            images[index].src;
+
+        document.getElementById("preview").style.display =
+            "block";
+
+        document.getElementById("saveBtn").innerText =
+            "Update Image";
+
+    }
+
+
+    // CANCEL EDIT
+
+    function cancelEdit() {
+
+        editingIndex = -1;
+
+        document.getElementById("imageName").value = "";
+
+        document.getElementById("imageFile").value = "";
+
+        document.getElementById("preview").style.display =
+            "none";
+
+        document.getElementById("saveBtn").innerText =
+            "Add Image";
+
+    }
+
+
+    // DELETE IMAGE
+
+    function deleteImage(index) {
+
+        if (confirm("Are you sure you want to delete this image?")) {
+
+            images.splice(index, 1);
+
+            renderGallery();
+
+            document.getElementById("message").innerText =
+                "Image deleted! Export the gallery to publish changes.";
+
+        }
+
+    }
+
+
+    // EXPORT GALLERY JSON
+
+    function exportGallery() {
+
+        const data = JSON.stringify(images, null, 2);
+
+        const blob = new Blob([data], {
+            type: "application/json"
+        });
+
+        const url = URL.createObjectURL(blob);
+
+        const link = document.createElement("a");
+
+        link.href = url;
+
+        link.download = "gallery.json";
+
+        document.body.appendChild(link);
+
+        link.click();
+
+        link.remove();
+
+        URL.revokeObjectURL(url);
+
+        document.getElementById("message").innerText =
+            "Gallery exported! Replace gallery.json in your GitHub repository.";
+
+    }
+
+</script>
+
+</body>
+</html>
